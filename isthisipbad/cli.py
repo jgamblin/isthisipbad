@@ -243,6 +243,16 @@ def check(
         "--quiet", "-q",
         help="Minimal output, just the summary.",
     ),
+    geo_provider: str = typer.Option(
+        "ip-api",
+        "--geo-provider",
+        help="GeoIP provider: ip-api (default) or ip2location.",
+    ),
+    ip2location_key: str | None = typer.Option(
+        None,
+        "--ip2location-key",
+        help="IP2Location.io API key (optional, falls back to IP2LOCATION_API_KEY).",
+    ),
 ):
     """
     Check IP addresses against blacklists and threat intelligence feeds.
@@ -256,9 +266,15 @@ def check(
         isthisipbad check 1.2.3.4 --show-clean
     """
     async def _run():
+        if geo_provider.lower() not in ("ip-api", "ip2location"):
+            console.print("[red]Invalid --geo-provider. Use 'ip-api' or 'ip2location'.[/]")
+            raise typer.Exit(1)
+
         async with IPChecker(
             timeout=timeout,
             dns_timeout=dns_timeout,
+            geo_provider=geo_provider,
+            ip2location_api_key=ip2location_key,
         ) as checker:
             # Collect IPs to check
             ips_to_check = []

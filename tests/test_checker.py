@@ -1,6 +1,6 @@
 """Tests for the IP checker."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -231,3 +231,87 @@ class TestIPCheckerSync:
         checker = IPChecker()
         assert hasattr(checker, "check_ip_sync")
         assert hasattr(checker, "check_ips_sync")
+
+
+@pytest.mark.asyncio
+class TestIP2LocationProvider:
+    """Tests for the optional IP2Location.io GeoIP provider."""
+
+    @staticmethod
+    def _mock_response(payload, status_code=200):
+        return MagicMock(status_code=status_code, json=MagicMock(return_value=payload))
+
+    async def test_ip2location_keyless_lookup(self, monkeypatch):
+        monkeypatch.delenv("IP2LOCATION_API_KEY", raising=False)
+        payload = {
+            "ip": "8.8.8.8", "country_code": "US", "country_name": "United States of America",
+            "region_name": "California", "city_name": "Mountain View",
+            "latitude": 37.38605, "longitude": -122.08385, "asn": "15169", "as": "Google LLC",
+        }
+
+        async with IPChecker(geo_provider="ip2location") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                fqdn, geo_info = await checker.get_ip_info("8.8.8.8")
+
+            checker._http_client.get.assert_awaited_once_with(
+                "https://api.ip2location.io/",
+                params={"ip": "8.8.8.8"},
+            )
+
+        assert fqdn == "dns.google"
+        assert geo_info["country"] == "United States of America"
+        assert geo_info["region"] == "California"
+        assert geo_info["city"] == "Mountain View"
+        assert geo_info["lat"] == 37.38605
+        assert geo_info["lon"] == -122.08385
+        assert geo_info["as"] == "AS15169 Google LLC"
+
+    async def test_ip2location_api_key_lookup(self, monkeypatch):
+        monkeypatch.setenv("IP2LOCATION_API_KEY", "env-key")
+        payload = {
+            "country_name": "United States of America", "region_name": "California",
+            "city_name": "Mountain View", "latitude": 37.38605, "longitude": -122.08385,
+            "asn": "15169", "as": "Google LLC", "isp": "Google LLC",
+        }
+
+        # Explicit key takes precedence over the environment variable
+        async with IPChecker(geo_provider="ip2location", ip2location_api_key="flag-key") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                _, geo_info = await checker.get_ip_info("8.8.8.8")
+
+            checker._http_client.get.assert_awaited_once_with(
+                "https://api.ip2location.io/",
+                params={"ip": "8.8.8.8", "key": "flag-key"},
+            )
+        assert geo_info["isp"] == "Google LLC"
+
+        async with IPChecker(geo_provider="ip2location") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                await checker.get_ip_info("8.8.8.8")
+
+            checker._http_client.get.assert_awaited_once_with(
+                "https://api.ip2location.io/",
+                params={"ip": "8.8.8.8", "key": "env-key"},
+            )
+
+    async def test_ip2location_error_payload(self, monkeypatch):
+        monkeypatch.delenv("IP2LOCATION_API_KEY", raising=False)
+        payload = {"error": {"error_code": 10000, "error_message": "Invalid API key."}}
+
+        async with IPChecker(geo_provider="ip2location") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                fqdn, geo_info = await checker.get_ip_info("8.8.8.8")
+
+        assert fqdn == "dns.google"
+        assert geo_info is None
+
+
+class TestGeoProviderValidation:
+    """Tests for GeoIP provider validation."""
+    def test_invalid_geo_provider(self):
+        with pytest.raises(ValueError):
+            IPChecker(geo_provider="unknown")
