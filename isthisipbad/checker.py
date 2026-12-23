@@ -120,10 +120,16 @@ class IPChecker:
         timeout: float = 5.0,
         dns_timeout: float = 5.0,
         max_concurrent: int = 20,
+        geo_provider: str = "ip-api",
     ):
         self.timeout = timeout
         self.dns_timeout = dns_timeout
         self.max_concurrent = max_concurrent
+        self.geo_provider = geo_provider.lower()
+        if self.geo_provider not in ("ip-api", "ip2location"):
+            raise ValueError(
+                f"Unsupported geo_provider: {geo_provider!r}. Use 'ip-api' or 'ip2location'."
+            )
         self._http_client: httpx.AsyncClient | None = None
         self._feed_cache: dict[str, set[str]] = {}
 
@@ -152,26 +158,61 @@ class IPChecker:
             pass
 
         # Get GeoIP info
-        try:
-            response = await self._http_client.get(
-                f"http://ip-api.com/json/{ip}"
-            )
-            if response.status_code == 200:
-                data = response.json()
-                geo_info = {
-                    "country": data.get("country"),
-                    "region": data.get("regionName"),
-                    "city": data.get("city"),
-                    "lat": data.get("lat"),
-                    "lon": data.get("lon"),
-                    "isp": data.get("isp"),
-                    "org": data.get("org"),
-                    "as": data.get("as"),
-                }
-        except Exception:
-            pass
+        if self.geo_provider == "ip2location":
+            geo_info = await self._get_ip2location_info(ip)
+        else:
+            try:
+                response = await self._http_client.get(
+                    f"http://ip-api.com/json/{ip}"
+                )
+                if response.status_code == 200:
+                    data = response.json()
+                    geo_info = {
+                        "country": data.get("country"),
+                        "region": data.get("regionName"),
+                        "city": data.get("city"),
+                        "lat": data.get("lat"),
+                        "lon": data.get("lon"),
+                        "isp": data.get("isp"),
+                        "org": data.get("org"),
+                        "as": data.get("as"),
+                    }
+            except Exception:
+                pass
 
         return fqdn, geo_info
+
+    async def _get_ip2location_info(self, ip: str) -> dict | None:
+        """Get geolocation info for an IP from IP2Location.io over HTTPS."""
+
+        try:
+            response = await self._http_client.get(
+                "https://api.ip2location.io/",
+                params={"ip": ip},
+            )
+            if response.status_code != 200:
+                return None
+
+            data = response.json()
+            if not isinstance(data, dict) or "error" in data:
+                return None
+
+            asn = data.get("asn")
+            as_name = data.get("as")
+            as_field = f"AS{asn} {as_name}" if asn and as_name else as_name
+
+            return {
+                "country": data.get("country_name"),
+                "region": data.get("region_name"),
+                "city": data.get("city_name"),
+                "lat": data.get("latitude"),
+                "lon": data.get("longitude"),
+                "isp": data.get("isp") or as_name,
+                "org": as_name,
+                "as": as_field,
+            }
+        except Exception:
+            return None
 
     async def check_dnsbl(self, ip: str, dnsbl: str, name: str) -> CheckResult:
         """Check a single DNSBL for an IP."""
@@ -324,6 +365,7 @@ class IPChecker:
                 timeout=self.timeout,
                 dns_timeout=self.dns_timeout,
                 max_concurrent=self.max_concurrent,
+                geo_provider=self.geo_provider,
             ) as checker:
                 return await checker.check_ip(ip, include_info)
 
@@ -336,6 +378,7 @@ class IPChecker:
                 timeout=self.timeout,
                 dns_timeout=self.dns_timeout,
                 max_concurrent=self.max_concurrent,
+                geo_provider=self.geo_provider,
             ) as checker:
                 return await checker.check_ips(ips, include_info)
 
