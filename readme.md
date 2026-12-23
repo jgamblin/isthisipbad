@@ -95,6 +95,7 @@ isthisipbad check --help
 | `--timeout`, `-t` | HTTP timeout in seconds (default: 10) |
 | `--dns-timeout` | DNS timeout in seconds (default: 5) |
 | `--no-info` | Skip FQDN and GeoIP lookup |
+| `--geo-provider` | GeoIP provider: ip-api (default) or ip2location (IP2Location.io over HTTPS, keyless, limited to 1,000 queries per day) |
 | `--quiet`, `-q` | Minimal output |
 
 ### Exit Codes

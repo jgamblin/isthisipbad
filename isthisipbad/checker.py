@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import socket
 from dataclasses import dataclass, field
@@ -122,7 +121,6 @@ class IPChecker:
         dns_timeout: float = 5.0,
         max_concurrent: int = 20,
         geo_provider: str = "ip-api",
-        ip2location_api_key: str | None = None,
     ):
         self.timeout = timeout
         self.dns_timeout = dns_timeout
@@ -132,7 +130,6 @@ class IPChecker:
             raise ValueError(
                 f"Unsupported geo_provider: {geo_provider!r}. Use 'ip-api' or 'ip2location'."
             )
-        self.ip2location_api_key = ip2location_api_key or os.environ.get("IP2LOCATION_API_KEY")
         self._http_client: httpx.AsyncClient | None = None
         self._feed_cache: dict[str, set[str]] = {}
 
@@ -187,14 +184,11 @@ class IPChecker:
 
     async def _get_ip2location_info(self, ip: str) -> dict | None:
         """Get geolocation info for an IP from IP2Location.io over HTTPS."""
-        params = {"ip": ip}
-        if self.ip2location_api_key:
-            params["key"] = self.ip2location_api_key
 
         try:
             response = await self._http_client.get(
                 "https://api.ip2location.io/",
-                params=params,
+                params={"ip": ip},
             )
             if response.status_code != 200:
                 return None
@@ -372,7 +366,6 @@ class IPChecker:
                 dns_timeout=self.dns_timeout,
                 max_concurrent=self.max_concurrent,
                 geo_provider=self.geo_provider,
-                ip2location_api_key=self.ip2location_api_key,
             ) as checker:
                 return await checker.check_ip(ip, include_info)
 
@@ -386,7 +379,6 @@ class IPChecker:
                 dns_timeout=self.dns_timeout,
                 max_concurrent=self.max_concurrent,
                 geo_provider=self.geo_provider,
-                ip2location_api_key=self.ip2location_api_key,
             ) as checker:
                 return await checker.check_ips(ips, include_info)
 
