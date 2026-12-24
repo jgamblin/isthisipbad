@@ -278,6 +278,46 @@ class TestIP2LocationProvider:
         assert geo_info is None
 
 
+@pytest.mark.asyncio
+class TestInternetDataProvider:
+    """Tests for the optional InternetData GeoIP provider."""
+
+    @staticmethod
+    def _mock_response(payload, status_code=200):
+        return MagicMock(status_code=status_code, json=MagicMock(return_value=payload))
+
+    async def test_internetdata_lookup(self):
+        payload = {
+            "ip": "8.8.8.8",
+            "location": {"country": "US", "country_name": "United States"},
+            "asn": {"asn": 15169, "name": "Google LLC", "domain": "google.com"},
+        }
+
+        async with IPChecker(geo_provider="internetdata") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                fqdn, geo_info = await checker.get_ip_info("8.8.8.8")
+
+            checker._http_client.get.assert_awaited_once_with("https://api.internetdata.io/8.8.8.8")
+
+        assert fqdn == "dns.google"
+        assert geo_info["country"] == "United States"
+        assert geo_info["city"] is None
+        assert geo_info["isp"] == "Google LLC"
+        assert geo_info["as"] == "AS15169 Google LLC"
+
+    async def test_internetdata_error_status(self):
+        payload = {"error": "rate limit exceeded"}
+
+        async with IPChecker(geo_provider="internetdata") as checker:
+            checker._http_client.get = AsyncMock(return_value=self._mock_response(payload, 429))
+            with patch("socket.getfqdn", return_value="dns.google"):
+                fqdn, geo_info = await checker.get_ip_info("8.8.8.8")
+
+        assert fqdn == "dns.google"
+        assert geo_info is None
+
+
 class TestGeoProviderValidation:
     """Tests for GeoIP provider validation."""
     def test_invalid_geo_provider(self):

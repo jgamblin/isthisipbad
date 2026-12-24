@@ -246,7 +246,7 @@ def check(
     geo_provider: str = typer.Option(
         "ip-api",
         "--geo-provider",
-        help="GeoIP provider: ip-api (default) or ip2location.",
+        help="GeoIP provider: ip-api (default), ip2location or internetdata.",
     ),
 ):
     """
@@ -261,8 +261,8 @@ def check(
         isthisipbad check 1.2.3.4 --show-clean
     """
     async def _run():
-        if geo_provider.lower() not in ("ip-api", "ip2location"):
-            console.print("[red]Invalid --geo-provider. Use 'ip-api' or 'ip2location'.[/]")
+        if geo_provider.lower() not in ("ip-api", "ip2location", "internetdata"):
+            console.print("[red]Invalid --geo-provider. Use 'ip-api', 'ip2location' or 'internetdata'.[/]")
             raise typer.Exit(1)
 
         async with IPChecker(

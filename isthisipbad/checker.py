@@ -126,9 +126,10 @@ class IPChecker:
         self.dns_timeout = dns_timeout
         self.max_concurrent = max_concurrent
         self.geo_provider = geo_provider.lower()
-        if self.geo_provider not in ("ip-api", "ip2location"):
+        if self.geo_provider not in ("ip-api", "ip2location", "internetdata"):
             raise ValueError(
-                f"Unsupported geo_provider: {geo_provider!r}. Use 'ip-api' or 'ip2location'."
+                f"Unsupported geo_provider: {geo_provider!r}. "
+                "Use 'ip-api', 'ip2location' or 'internetdata'."
             )
         self._http_client: httpx.AsyncClient | None = None
         self._feed_cache: dict[str, set[str]] = {}
@@ -160,6 +161,8 @@ class IPChecker:
         # Get GeoIP info
         if self.geo_provider == "ip2location":
             geo_info = await self._get_ip2location_info(ip)
+        elif self.geo_provider == "internetdata":
+            geo_info = await self._get_internetdata_info(ip)
         else:
             try:
                 response = await self._http_client.get(
@@ -210,6 +213,32 @@ class IPChecker:
                 "isp": data.get("isp") or as_name,
                 "org": as_name,
                 "as": as_field,
+            }
+        except Exception:
+            return None
+
+    async def _get_internetdata_info(self, ip: str) -> dict | None:
+        """Get country and network info for an IP from InternetData over HTTPS."""
+
+        try:
+            response = await self._http_client.get(f"https://api.internetdata.io/{ip}")
+            if response.status_code != 200:
+                return None
+
+            data = response.json()
+            country = data["location"].get("country_name") or None
+            asn = data["asn"].get("asn")
+            as_name = data["asn"].get("name") or None
+
+            return {
+                "country": country,
+                "region": None,
+                "city": None,
+                "lat": None,
+                "lon": None,
+                "isp": as_name,
+                "org": as_name,
+                "as": f"AS{asn} {as_name}" if asn and as_name else as_name,
             }
         except Exception:
             return None
